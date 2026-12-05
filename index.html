@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>لوحة ملفات ألعاب AppCreator24 — الرابط المباشر وكود التضمين والملفات</title>
+<title>لوحة ملفات الألعاب — AppCreator24 وCrazyGames: الرابط المباشر وكود التضمين والملفات</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
   :root{
@@ -75,14 +75,14 @@
   <header>
     <div class="logo">🎮</div>
     <div>
-      <h1>لوحة ملفات ألعاب AppCreator24</h1>
-      <p class="sub">الصق رابط معاينة اللعبة واحصل على: الرابط المباشر، كود التضمين، و<b>كل ملفات اللعبة معروضة أون لاين</b> مع زر تنزيل لكل ملف أو تنزيل الكل ZIP.</p>
+      <h1>لوحة ملفات الألعاب — AppCreator24 وCrazyGames</h1>
+      <p class="sub">الصق رابط معاينة لعبة من AppCreator24 أو رابط لعبة من CrazyGames واحصل على: الرابط المباشر، كود التضمين، و<b>كل ملفات اللعبة معروضة أون لاين</b> مع زر تنزيل لكل ملف أو تنزيل الكل ZIP.</p>
     </div>
   </header>
 
   <div class="card">
-    <label for="url">رابط معاينة اللعبة من AppCreator24</label>
-    <textarea id="url" placeholder="http://www.appcreator24.com/intra/app_sec_game_preview.php?idioma=en&idsesion=...&idg=...&ckp=..."></textarea>
+    <label for="url">رابط اللعبة (معاينة AppCreator24 أو صفحة لعبة CrazyGames)</label>
+    <textarea id="url" placeholder="http://www.appcreator24.com/intra/app_sec_game_preview.php?... أو https://www.crazygames.com/ar/game/space-waves"></textarea>
     <button class="primary" id="go">🔍 استخراج الرابط والملفات</button>
     <div class="status" id="status"></div>
     <details style="margin-top:12px">
@@ -193,8 +193,8 @@ async function fetchOnce(url, ms){
   finally{ clearTimeout(t); }
 }
 async function fetchBlob(url){
-  // سباق بين كل الوسائط: أول واحد يرد بنجاح يكسب — أسرع وأقوى ضد تعطل أي وسيط
-  const attempts = proxyList().map(p => fetchOnce(p(url), 20000));
+  // سباق: جلب مباشر + كل الوسائط معاً — أول واحد يرد بنجاح يكسب
+  const attempts = [fetchOnce(url, 20000), ...proxyList().map(p => fetchOnce(p(url), 20000))];
   try{
     const b = await Promise.any(attempts);
     if (b) return b;
@@ -204,7 +204,9 @@ async function fetchBlob(url){
 async function fetchText(url){ const b = await fetchBlob(url); return b ? await b.text() : null; }
 
 function kindOf(path){
-  const e = (path.split('.').pop() || '').toLowerCase();
+  let p = path.toLowerCase();
+  if (p.endsWith('.br') || p.endsWith('.gz')) p = p.slice(0, -3); // ملفات Unity المضغوطة
+  const e = (p.split('.').pop() || '');
   if (['html','htm','js','css','json','txt','xml'].includes(e)) return 'code';
   if (['png','jpg','jpeg','gif','svg','ico','webp'].includes(e)) return 'img';
   if (['mp3','ogg','wav','m4a'].includes(e)) return 'audio';
@@ -256,7 +258,44 @@ async function discoverFiles(base){
       const v = m[1]; if (!/^data:/i.test(v)) add(v);
     }
   }
-  return [...found.values()].sort((a,b) => a.path.localeCompare(b.path));
+  return [...found.values()].map(f => ({ ...f, url: base + f.path }))
+                            .sort((a,b) => a.path.localeCompare(b.path));
+}
+
+/* ---------- اكتشاف ملفات لعبة CrazyGames (Unity WebGL) ---------- */
+function extractCrazyGamesDirect(html){
+  if (!html) return null;
+  const m = html.match(/https?:\/\/games\.crazygames\.com\/[^\s"'<>]+\/index\.html/i);
+  return m ? m[0].replace(/&amp;/g, '&') : null;
+}
+async function discoverCrazyGames(portalHtml, direct){
+  const urls = new Map(); // absolute url -> display path
+  const collect = text => {
+    if (!text) return;
+    for (const m of text.matchAll(/https?:\/\/files\.crazygames\.com\/[^\s"'<>]+/gi)){
+      const u = m[0].replace(/&amp;/g, '&').split('?')[0];
+      if (/\.[a-z0-9]{1,5}(?:\.br|\.gz)?$/i.test(u) && !urls.has(u)) urls.set(u, u.replace(/^https?:\/\/files\.crazygames\.com\//, ''));
+    }
+  };
+  collect(portalHtml);
+  const gameHtml = await fetchText(direct);
+  collect(gameHtml);
+  // أي مسارات Build/ نسبية داخل صفحة اللعبة ولم تظهر كروابط مطلقة
+  let prefix = '';
+  for (const u of urls.keys()){
+    const mm = u.match(/^(https?:\/\/files\.crazygames\.com\/.+\/Build\/)/i);
+    if (mm){ prefix = mm[1]; break; }
+  }
+  if (gameHtml && prefix){
+    for (const m of gameHtml.matchAll(/["'](Build\/[^"']+)["']/gi)){
+      const u = prefix + m[1].split('/').pop();
+      if (!urls.has(u)) urls.set(u, u.replace(/^https?:\/\/files\.crazygames\.com\//, ''));
+    }
+  }
+  const files = [...urls.entries()].map(([url, path]) => ({ path, url }));
+  // صفحة اللعبة نفسها كملف قابل للعرض
+  files.unshift({ path: 'index.html (صفحة اللعبة)', url: direct });
+  return files.sort((a,b) => a.path.localeCompare(b.path));
 }
 
 async function resolveAudio(file){
@@ -270,7 +309,7 @@ async function getBlob(file){
   if (state.blobs[file.path]) return state.blobs[file.path];
   let b = null;
   if (file.audioBase) b = await resolveAudio(file);
-  else b = await fetchBlob(state.base + file.path);
+  else b = await fetchBlob(file.url || (state.base + file.path));
   if (b) state.blobs[file.path] = b;
   return b;
 }
@@ -387,14 +426,33 @@ $('go').addEventListener('click', async () => {
   const input = $('url').value.trim();
   for (const id of ['linkCard','filesCard','previewCard']) $(id).classList.add('hidden');
   state.files = []; state.blobs = {};
-  if (!input){ setStatus($('status'), 'الصق رابط المعاينة أولاً.', 'err'); return; }
-  if (!/appcreator24\.com/i.test(input) && !/app_sec_game_preview/i.test(input)){
-    setStatus($('status'), 'الرابط ده مش رابط معاينة AppCreator24 — تأكد منه وحاول تاني.', 'err'); return;
+  if (!input){ setStatus($('status'), 'الصق رابط اللعبة أولاً.', 'err'); return; }
+  const isCrazy = /crazygames\.com/i.test(input);
+  if (!isCrazy && !/appcreator24\.com/i.test(input) && !/app_sec_game_preview/i.test(input) && !/games\.e-droid\.net/i.test(input)){
+    setStatus($('status'), 'الرابط ده مش مدعوم — الأداة بتشتغل مع روابط معاينة AppCreator24 وصفحات ألعاب CrazyGames.', 'err');
+    return;
   }
   const btn = $('go'); btn.disabled = true;
-  setStatus($('status'), 'جارٍ جلب صفحة المعاينة واستخراج رابط اللعبة…');
-  const html = await fetchText(input);
-  const direct = extractGameUrl(html);
+  setStatus($('status'), 'جارٍ جلب الصفحة واستخراج رابط اللعبة…');
+  let direct = null, name = '', files = [], metaHtml = '';
+  function stat(n,k){ return '<div class="stat"><div class="n" style="font-size:15px;direction:ltr">' + n + '</div><div class="k">' + k + '</div></div>'; }
+
+  if (/games\.e-droid\.net/i.test(input)){
+    direct = input;
+  } else if (isCrazy && /games\.crazygames\.com/i.test(input)){
+    direct = input;
+  } else if (isCrazy){
+    const html = await fetchText(input);
+    direct = extractCrazyGamesDirect(html);
+    if (direct){
+      state.portalHtml = html;
+      const slug = (direct.split('/').filter(Boolean)[2] || '').replace(/-/g, ' ');
+      name = slug.replace(/\b\w/g, c => c.toUpperCase());
+    }
+  } else {
+    const html = await fetchText(input);
+    direct = extractGameUrl(html);
+  }
   if (!direct){
     btn.disabled = false;
     setStatus($('status'), 'معرفتش أوصل لرابط اللعبة (الوسائط فشلت أو الجلسة انتهت) — جرّب تاني بعد ثوانٍ.', 'err');
@@ -402,10 +460,15 @@ $('go').addEventListener('click', async () => {
   }
   state.direct = direct;
   state.base = direct.split('?')[0].replace(/[^/]+$/, '');
-  const name = prettyName(direct);
-  $('meta').innerHTML =
-    stat(name || '—', 'اسم اللعبة') + stat(param(direct,'gameid') || param(input,'idg') || '—', 'gameid') + stat(param(direct,'userid') || '—', 'userid');
-  function stat(n,k){ return '<div class="stat"><div class="n" style="font-size:15px;direction:ltr">' + n + '</div><div class="k">' + k + '</div></div>'; }
+
+  if (isCrazy){
+    if (!name) name = prettyName(direct) || 'CrazyGames Game';
+    metaHtml = stat(name, 'اسم اللعبة') + stat('Unity WebGL', 'النوع') + stat('CrazyGames', 'المصدر');
+  } else {
+    name = prettyName(direct);
+    metaHtml = stat(name || '—', 'اسم اللعبة') + stat(param(direct,'gameid') || param(input,'idg') || '—', 'gameid') + stat(param(direct,'userid') || '—', 'userid');
+  }
+  $('meta').innerHTML = metaHtml;
   $('direct').textContent = direct;
   $('embed').textContent = '<iframe src="' + direct + '" width="800" height="600" style="border:0;max-width:100%" allowfullscreen></iframe>';
   $('embedR').textContent = '<div style="position:relative;width:100%;padding-top:75%"><iframe src="' + direct + '" style="position:absolute;inset:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>';
@@ -414,8 +477,13 @@ $('go').addEventListener('click', async () => {
   $('previewCard').classList.remove('hidden');
 
   setStatus($('status'), 'تم استخراج الرابط ✔ جارٍ فحص ملفات اللعبة…', 'ok');
-  const files = await discoverFiles(state.base);
-  state.files = files.map(f => ({ ...f, kind: f.audioBase ? 'audio' : kindOf(f.path), size: null }));
+  if (isCrazy){
+    files = await discoverCrazyGames(state.portalHtml, direct);
+    state.files = files.map(f => ({ ...f, kind: kindOf(f.path), size: null }));
+  } else {
+    files = await discoverFiles(state.base);
+    state.files = files.map(f => ({ ...f, kind: f.audioBase ? 'audio' : kindOf(f.path), size: null }));
+  }
   btn.disabled = false;
   if (!state.files.length){
     setStatus($('status'), 'طلع الرابط المباشر، لكن معرفتش أقرأ قائمة الملفات — جرّب تاني.', 'err');
