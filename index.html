@@ -113,6 +113,8 @@
       <label>كود تضمين متجاوب</label>
       <div class="row"><div class="val" id="embedR"></div><button class="green" data-copy="embedR">نسخ</button></div>
     </div>
+    <button class="primary" id="zipBtn2" disabled style="background:linear-gradient(135deg,#16a34a,#15803d);border-color:#16a34a">⬇️ تنزيل كل ملفات اللعبة ZIP</button>
+    <p class="hint" id="zipHint">بيتفعل أول ما فحص الملفات يخلص…</p>
   </div>
 
   <div class="card hidden" id="filesCard">
@@ -385,7 +387,8 @@ $('tabs').addEventListener('click', e => {
   b.classList.add('active'); state.filter = b.dataset.f; renderTable();
 });
 
-$('zipBtn').addEventListener('click', async () => {
+async function downloadAllZip(){
+  if (!state.files.length){ setStatus($('status'), 'استخرج لعبة الأول عشان ملفاتها تظهر.', 'err'); return; }
   if (!window.JSZip){ setStatus($('fstatus'), 'مكتبة ZIP لم تُحمّل — حدّث الصفحة وجرّب تاني.', 'err'); return; }
   const zip = new JSZip();
   const pw = $('progWrap'), bar = $('prog');
@@ -402,7 +405,9 @@ $('zipBtn').addEventListener('click', async () => {
   pw.classList.add('hidden'); bar.style.width = '0';
   setStatus($('fstatus'), 'تم تنزيل ZIP ✔' + (failed ? ' (' + failed + ' ملف تعذّر جلبهم)' : ''), failed ? '' : 'ok');
   renderStats(); renderTable();
-});
+}
+$('zipBtn').addEventListener('click', downloadAllZip);
+$('zipBtn2').addEventListener('click', downloadAllZip);
 
 /* ---------- إعداد الوسيط الخاص ---------- */
 $('proxyUrl').value = localStorage.getItem('customProxy') || '';
@@ -426,6 +431,8 @@ $('go').addEventListener('click', async () => {
   const input = $('url').value.trim();
   for (const id of ['linkCard','filesCard','previewCard']) $(id).classList.add('hidden');
   state.files = []; state.blobs = {};
+  $('zipBtn2').disabled = true;
+  $('zipHint').textContent = 'بيتفعل أول ما فحص الملفات يخلص…';
   if (!input){ setStatus($('status'), 'الصق رابط اللعبة أولاً.', 'err'); return; }
   const isCrazy = /crazygames\.com/i.test(input);
   if (!isCrazy && !/appcreator24\.com/i.test(input) && !/app_sec_game_preview/i.test(input) && !/games\.e-droid\.net/i.test(input)){
@@ -491,6 +498,8 @@ $('go').addEventListener('click', async () => {
   }
   $('filesCard').classList.remove('hidden');
   renderStats(); renderTable();
+  $('zipBtn2').disabled = false;
+  $('zipHint').textContent = 'بيجمع كل الملفات (' + state.files.length + ' ملف) في ZIP واحد جاهز للرفع على أي استضافة.';
   setStatus($('status'), 'تم ✔ اللعبة: ' + (name || '') + ' — و' + state.files.length + ' ملف جاهزين للعرض والتنزيل.', 'ok');
   setStatus($('fstatus'), 'القائمة جاهزة فوراً — حجم كل ملف بيظهر أول ما تعرضه أو تنزّله، وزر ZIP بيجمع الكل مرة واحدة.', '');
 });
