@@ -186,11 +186,11 @@ async function fetchOnce(url, ms){
   const t = setTimeout(() => ctrl.abort(), ms);
   try{
     const r = await fetch(url, { signal: ctrl.signal });
-    if (!r.ok) return null;
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     const b = await r.blob();
-    return (b && b.size > 0) ? b : null;
-  }catch(e){ return null; }
-  finally{ clearTimeout(t); }
+    if (!b || b.size === 0) throw new Error('empty');
+    return b;
+  } finally { clearTimeout(t); }
 }
 async function fetchBlob(url){
   // سباق: جلب مباشر + كل الوسائط معاً — أول واحد يرد بنجاح يكسب
