@@ -386,19 +386,7 @@ $('go').addEventListener('click', async () => {
   $('filesCard').classList.remove('hidden');
   renderStats(); renderTable();
   setStatus($('status'), 'تم ✔ اللعبة: ' + (name || '') + ' — و' + state.files.length + ' ملف جاهزين للعرض والتنزيل.', 'ok');
-
-  // جلب الأحجام في الخلفية على دفعات
-  const queue = [...state.files];
-  const workers = Array.from({ length: 5 }, async () => {
-    while (queue.length){
-      const f = queue.shift();
-      const b = await getBlob(f);
-      if (b) f.size = b.size; else f.failed = true;
-      renderStats(); renderTable();
-    }
-  });
-  await Promise.all(workers);
-  setStatus($('fstatus'), 'اكتمل فحص الملفات ✔ الأحجام ظاهرة، وكل ملف جاهز للعرض أو التنزيل.', 'ok');
+  setStatus($('fstatus'), 'القائمة جاهزة فوراً — حجم كل ملف بيظهر أول ما تعرضه أو تنزّله، وزر ZIP بيجمع الكل مرة واحدة.', '');
 });
 </script>
 </body>
