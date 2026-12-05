@@ -85,6 +85,17 @@
     <textarea id="url" placeholder="http://www.appcreator24.com/intra/app_sec_game_preview.php?idioma=en&idsesion=...&idg=...&ckp=..."></textarea>
     <button class="primary" id="go">🔍 استخراج الرابط والملفات</button>
     <div class="status" id="status"></div>
+    <details style="margin-top:12px">
+      <summary style="cursor:pointer;color:var(--muted);font-size:13px">⚙️ إعدادات الوسيط (لو الوسائط العامة بطيئة أو واقفة)</summary>
+      <div style="margin-top:10px">
+        <label for="proxyUrl">رابط وسيط CORS الخاص بيك (Cloudflare Worker) — اختياري، بيتحفظ في متصفحك</label>
+        <div class="row" style="margin-bottom:0">
+          <input type="text" id="proxyUrl" placeholder="https://my-proxy.myname.workers.dev/?url=" style="flex:1;background:#0a0f18;border:1px solid var(--border);border-radius:9px;color:var(--text);padding:9px 12px;font-size:13px;direction:ltr;text-align:left">
+          <button id="saveProxy" class="green">حفظ</button>
+        </div>
+        <p class="hint">ملف الوسيط الجاهز <b>worker.js</b> موجود في نفس مستودع GitHub — انشره على Cloudflare Workers مجاناً والصق رابطه هنا مرة واحدة، والأداة هتشتغل بوسيطك الخاص على طول من غير ما تعتمد على وسائط عامة.</p>
+      </div>
+    </details>
   </div>
 
   <div class="card hidden" id="linkCard">
@@ -157,18 +168,37 @@ const state = { files: [], blobs: {}, base: '', direct: '', filter: 'all', q: ''
 function setStatus(el, msg, cls){ el.textContent = msg || ''; el.className = 'status' + (cls ? ' ' + cls : ''); }
 function fmtSize(b){ if (b == null) return '—'; if (b < 1024) return b + ' B'; if (b < 1048576) return (b/1024).toFixed(1) + ' KB'; return (b/1048576).toFixed(2) + ' MB'; }
 
-const PROXIES = [
-  u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-  u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
-  u => 'https://corsproxy.io/?url=' + encodeURIComponent(u)
-];
+function proxyList(){
+  const list = [];
+  const custom = (localStorage.getItem('customProxy') || '').trim();
+  if (custom) list.push(u => custom + encodeURIComponent(u));
+  list.push(
+    u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+    u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
+    u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+    u => 'https://api.cors.lol/?url=' + encodeURIComponent(u),
+    u => 'https://proxy.corsfix.com/?' + u
+  );
+  return list;
+}
+async function fetchOnce(url, ms){
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try{
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) return null;
+    const b = await r.blob();
+    return (b && b.size > 0) ? b : null;
+  }catch(e){ return null; }
+  finally{ clearTimeout(t); }
+}
 async function fetchBlob(url){
-  for (const p of PROXIES){
-    try{
-      const r = await fetch(p(url));
-      if (r.ok){ const b = await r.blob(); if (b && b.size > 0) return b; }
-    }catch(e){}
-  }
+  // سباق بين كل الوسائط: أول واحد يرد بنجاح يكسب — أسرع وأقوى ضد تعطل أي وسيط
+  const attempts = proxyList().map(p => fetchOnce(p(url), 20000));
+  try{
+    const b = await Promise.any(attempts);
+    if (b) return b;
+  }catch(e){}
   return null;
 }
 async function fetchText(url){ const b = await fetchBlob(url); return b ? await b.text() : null; }
@@ -333,6 +363,14 @@ $('zipBtn').addEventListener('click', async () => {
   pw.classList.add('hidden'); bar.style.width = '0';
   setStatus($('fstatus'), 'تم تنزيل ZIP ✔' + (failed ? ' (' + failed + ' ملف تعذّر جلبهم)' : ''), failed ? '' : 'ok');
   renderStats(); renderTable();
+});
+
+/* ---------- إعداد الوسيط الخاص ---------- */
+$('proxyUrl').value = localStorage.getItem('customProxy') || '';
+$('saveProxy').addEventListener('click', () => {
+  const v = $('proxyUrl').value.trim();
+  if (v) localStorage.setItem('customProxy', v); else localStorage.removeItem('customProxy');
+  setStatus($('status'), v ? 'اتحفظ الوسيط الخاص ✔ هيتستخدم أول واحد في كل طلب.' : 'اتمسح الوسيط الخاص — هنرجع للوسائط العامة.', 'ok');
 });
 
 /* ---------- نسخ ---------- */
